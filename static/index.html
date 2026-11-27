@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f7f7">
+  <title>ColdTrace · Refrigerator temperature monitor</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="bar-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>ColdTrace</div>
+      <span class="connection" id="connection" data-status="loading"><i class="dot"></i><span>Connecting to receiver</span></span>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <div class="intro">
+      <div>
+        <h1>Refrigerator temperature monitor</h1>
+        <p>1 simulated sensor <span class="divider">/</span> Alarm threshold <strong id="threshold-summary">above 8 °C</strong></p>
+      </div>
+      <div class="as-of"><span>Last updated</span><time id="sync-time">—</time></div>
+    </div>
+
+    <div id="network-error" class="network-error" role="status" hidden></div>
+    <div id="transport-status" class="network-error" role="status" hidden></div>
+    <div class="monitor-grid">
+      <section class="card chart-card" aria-labelledby="chart-title">
+        <div class="card-heading">
+          <h2 id="chart-title">Live temperature</h2><span class="protocol udp">UDP</span>
+        </div>
+        <div class="temperature-summary">
+          <div class="temperature"><strong id="current-temp">—</strong><span>°C</span></div>
+          <span class="thermal-state" id="thermal-state">Awaiting data</span>
+          <div class="peak">60-second peak <strong id="peak-temp">—</strong></div>
+        </div>
+        <div class="chart-area">
+          <canvas id="chart" role="img" aria-label="Temperature readings from the last 60 seconds and the high-temperature threshold"></canvas>
+          <span id="chart-empty" class="chart-empty">Waiting for the first reading.</span>
+        </div>
+        <div class="chart-legend">
+          <span><i class="sample-line"></i>Received temperature</span>
+          <span><i class="limit-line"></i>Alarm threshold</span>
+          <span class="chart-note" id="chart-range">60 seconds ending at the latest reading</span>
+        </div>
+      </section>
+
+      <section class="simulator" aria-labelledby="sim-title">
+        <div class="card-heading"><h2 id="sim-title">Sensor simulator</h2><span class="run-state" id="run-state">Connecting</span></div>
+        <fieldset id="mode-picker" disabled>
+          <legend>Sampling mode</legend>
+          <label class="mode-option">
+            <input type="radio" name="mode" value="normal">
+            <span class="choice-mark"></span><span><strong>Normal cooling</strong><small>Send a stable temperature every second.</small></span>
+          </label>
+          <label class="mode-option">
+            <input type="radio" name="mode" value="excursion">
+            <span class="choice-mark"></span><span><strong>Temperature excursion</strong><small>Warm above the threshold, then cool down.</small></span>
+          </label>
+          <label class="mode-option">
+            <input type="radio" name="mode" value="loss">
+            <span class="choice-mark"></span><span><strong>UDP loss experiment</strong><small>Discard automatic UDP samples whose sequence number is a multiple of three.</small></span>
+          </label>
+        </fieldset>
+        <button class="run-button" id="run-toggle" type="button" disabled><i aria-hidden="true" class="run-icon"></i><span>Pause sampling</span></button>
+      </section>
+
+      <section class="card packets" aria-labelledby="packet-title">
+        <div class="card-heading"><h2 id="packet-title">UDP sample counts</h2><span class="port" id="udp-port">UDP port —</span></div>
+        <dl class="counter-grid">
+          <div><dt>Sent</dt><dd id="sent-count">—</dd></div>
+          <div><dt>Received</dt><dd id="received-count">—</dd></div>
+          <div><dt>Discarded by experiment</dt><dd id="discarded-count">—</dd></div>
+        </dl>
+        <p class="card-note">Counts cover the current session. A gap in the sequence breaks the line on the chart.</p>
+      </section>
+
+      <section class="card manual" aria-labelledby="manual-title">
+        <div class="card-heading"><h2 id="manual-title">Manual reading</h2></div>
+        <form id="manual-form">
+          <label for="manual-temp">Temperature <span>(−30 to 50 °C)</span></label>
+          <div class="input-row"><div class="input-with-unit"><input id="manual-temp" name="temp" type="number" min="-30" max="50" step="any" placeholder="e.g. 9.5" required disabled><span>°C</span></div><button id="send-reading" type="submit" disabled>Send reading</button></div>
+        </form>
+        <p class="card-note" id="manual-status" role="status">You can send a reading while automatic sampling is paused.</p>
+      </section>
+    </div>
+
+    <section class="card alarm-card" aria-labelledby="alarm-title">
+      <div class="alarm-head">
+        <div><div class="card-heading"><h2 id="alarm-title">High-temperature alarms</h2><span class="protocol tcp">TCP</span></div>
+        <p class="alarm-description"><span id="alarm-total">Stored alarms —</span><span class="divider">/</span><span id="ack-summary">Awaiting a storage ACK</span></p></div>
+        <a class="export" href="/api/export.csv" download="coldtrace-alarms.csv"><span aria-hidden="true">↓</span> Download CSV</a>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <caption class="sr-only">Stored high-temperature alarms, newest first. UDP sample status refers to the same sequence number.</caption>
+          <thead><tr><th scope="col">Sample time</th><th scope="col">Sequence</th><th scope="col">Temperature</th><th scope="col">UDP sample</th><th scope="col">Source</th><th scope="col">Event ID</th></tr></thead>
+          <tbody id="alarm-rows"><tr><td colspan="6" class="empty-row">Loading alarms…</td></tr></tbody>
+        </table>
+      </div>
+      <div class="alarm-foot"><span>Each TCP alarm marks the first reading above the threshold. The UDP column shows what happened to the matching sample.</span><span class="port" id="tcp-port">TCP port —</span></div>
+    </section>
+  </main>
+  <div id="action-status" class="toast" role="status" hidden></div>
+</body>
+</html>
